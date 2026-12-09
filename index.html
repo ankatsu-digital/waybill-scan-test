@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>送り状読み取りテスト</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:#172033;background:#f4f6fa}
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:760px;margin-inline:auto}
+header{margin:8px 0 20px}h1{font-size:23px;margin:0 0 6px}.muted{color:#667085;font-size:13px;line-height:1.6}
+.panel{background:white;border:1px solid #e3e7ef;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 3px 12px #17203308}
+h2{font-size:16px;margin:0 0 12px}.actions{display:flex;gap:8px;flex-wrap:wrap}
+button,.filebtn{border:0;border-radius:10px;padding:12px 15px;font-size:14px;font-weight:650;background:#152238;color:white;cursor:pointer}
+button.secondary,.filebtn.secondary{background:#edf1f7;color:#172033}
+input{width:100%;padding:11px;border:1px solid #d5dbe5;border-radius:9px;font:inherit;background:white}
+label{display:block;font-size:13px;font-weight:650;margin:12px 0 6px}
+video{width:100%;max-height:360px;background:#101828;border-radius:12px;display:none}
+#preview{width:100%;max-height:320px;object-fit:contain;border-radius:10px;display:none;background:#eef1f5}
+.status{padding:10px 12px;border-radius:10px;background:#f0f4fa;color:#475467;font-size:13px;margin-top:12px}
+.status.ok{background:#eaf8ef;color:#17663a}.status.err{background:#fff0ef;color:#a12b22}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.resultnum{font-size:23px;font-weight:750;letter-spacing:.04em;overflow-wrap:anywhere}
+.small{font-size:12px;color:#667085}
+@media(max-width:520px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>送り状読み取りテスト</h1>
+  <div class="muted">ヤマト運輸などの送り状をカメラ・画像から読み取り、バーコードの内容と伝票情報を確認する簡易テスト画面です。</div>
+</header>
+
+<section class="panel">
+  <h2>1. 送り状を読み取る</h2>
+  <div class="actions">
+    <button id="start">カメラで読み取る</button>
+    <button id="stop" class="secondary" disabled>カメラ停止</button>
+    <label class="filebtn secondary" for="imageFile">画像を選択</label>
+    <input id="imageFile" type="file" accept="image/*" capture="environment" hidden>
+  </div>
+  <video id="video" playsinline muted></video>
+  <canvas id="canvas" hidden></canvas>
+  <img id="preview" alt="選択した送り状画像">
+  <div id="status" class="status">カメラを起動するか、撮影済みの送り状画像を選択してください。</div>
+  <p class="small">※バーコードを読み取るため、明るい場所でバーコード全体を枠内に入れてください。画像はこの画面内で処理し、サーバーには送信しません。</p>
+</section>
+
+<section class="panel">
+  <h2>2. 読み取り結果</h2>
+  <div class="small">バーコードから取得した文字列</div>
+  <div id="barcodeValue" class="resultnum">未読み取り</div>
+  <label for="tracking">お問い合わせ伝票番号（編集できます）</label>
+  <input id="tracking" inputmode="numeric" placeholder="読み取り結果がここに入ります">
+  <div class="small" style="margin-top:8px">バーコードの種類：<span id="format">—</span></div>
+</section>
+
+<section class="panel">
+  <h2>3. 伝票情報を確認・入力</h2>
+  <div class="muted">まずは読み取り精度を確認するため、バーコード番号以外の項目は手入力できるようにしています。画像から住所・氏名などを自動で文字認識する機能は、この試作版にはまだ含めていません。</div>
+  <div class="grid">
+    <div><label for="sender">ご依頼主</label><input id="sender" placeholder="送り主"></div>
+    <div><label for="recipient">お届け先</label><input id="recipient" placeholder="受取人"></div>
+    <div><label for="postal">郵便番号</label><input id="postal" placeholder="例：656-0020"></div>
+    <div><label for="phone">電話番号</label><input id="phone" placeholder="電話番号"></div>
+  </div>
+  <label for="address">お届け先住所</label><input id="address" placeholder="都道府県・市区町村・番地">
+  <label for="memo">品名・メモ</label><input id="memo" placeholder="品名など">
+  <div class="actions" style="margin-top:16px">
+    <button id="save">この内容を画面内に保存</button>
+    <button id="clear" class="secondary">入力をクリア</button>
+  </div>
+  <div id="saved" class="status" style="display:none"></div>
+</section>
+<div class="muted" style="text-align:center;padding:8px 0 24px">試作版 v0.1 ・ 配送会社の公式追跡サービスとは未連携です。</div>
+
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const video=$('video'), status=$('status');
+let reader=null, controls=null, stream=null;
+function say(msg,kind=''){status.textContent=msg;status.className='status '+kind}
+function setCode(text,format){
+  $('barcodeValue').textContent=text;
+  $('tracking').value=text;
+  $('format').textContent=format||'不明';
+  say('バーコードを読み取りました。番号を確認してください。','ok');
+}
+async function startCamera(){
+  if(!window.ZXing){say('読み取りライブラリを読み込めません。通信環境を確認してください。','err');return}
+  try{
+    reader=new ZXing.BrowserMultiFormatReader();
+    video.style.display='block';$('preview').style.display='none';
+    say('カメラを起動しています…');
+    controls=await reader.decodeFromVideoDevice(undefined,video,(result,err)=>{
+      if(result){setCode(result.getText(),result.getBarcodeFormat());stopCamera()}
+    });
+    $('start').disabled=true;$('stop').disabled=false;
+    say('バーコードをカメラに映してください。');
+  }catch(e){say('カメラを起動できませんでした。ブラウザのカメラ許可を確認してください。','err')}
+}
+function stopCamera(){
+  if(controls){controls.stop();controls=null}
+  if(reader){try{reader.reset()}catch(e){}}
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  $('start').disabled=false;$('stop').disabled=true;
+  video.style.display='none';
+}
+$('start').onclick=startCamera;
+$('stop').onclick=stopCamera;
+$('imageFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  stopCamera();
+  const url=URL.createObjectURL(file),img=$('preview');
+  img.src=url;img.style.display='block';video.style.display='none';
+  say('画像からバーコードを探しています…');
+  img.onload=async()=>{
+    try{
+      if(!window.ZXing)throw new Error('ライブラリ未読込');
+      const canvas=$('canvas'),ctx=canvas.getContext('2d');
+      const scale=Math.min(2,1800/Math.max(img.naturalWidth,img.naturalHeight));
+      canvas.width=Math.round(img.naturalWidth*scale);canvas.height=Math.round(img.naturalHeight*scale);
+      ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const result=await new ZXing.BrowserMultiFormatReader().decodeFromCanvas(canvas);
+      setCode(result.getText(),result.getBarcodeFormat());
+    }catch(err){say('バーコードを読み取れませんでした。画像を明るく撮り直すか、カメラでお試しください。','err')}
+  };
+};
+$('save').onclick=()=>{
+ const data={};
+ ['tracking','sender','recipient','postal','phone','address','memo'].forEach(id=>data[id]=$(id).value);
+ $('saved').style.display='block';
+ $('saved').textContent='画面内に保存しました：'+(data.tracking||'伝票番号未入力')+'（ページを閉じると消えます）';
+};
+$('clear').onclick=()=>{
+ ['tracking','sender','recipient','postal','phone','address','memo'].forEach(id=>$(id).value='');
+ $('barcodeValue').textContent='未読み取り';$('format').textContent='—';$('saved').style.display='none';
+ say('入力をクリアしました。');
+};
+</script>
+</body>
+</html>
