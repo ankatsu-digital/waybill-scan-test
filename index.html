@@ -124,7 +124,7 @@ function onCode(n,force){
   if(!force&&n===last.n&&t-last.t<4000){last.t=t;return;}
   last={n,t};cool=t+1200;cnt.all++;
   if(P.some(p=>p.no===n)||S.some(s=>s.no===n)){cnt.dup++;beep(false);flash('重複：'+n,false);}
-  else{P.push({id:uid(),no:n,addrId:COMMON,item:'',size:'',qty:1,date:'',time:'',memo:''});cnt.ok++;beep(true);flash('読み取り成功：'+n,true);}
+  else{P.push({id:uid(),no:n,dir:REGDIR,addrId:COMMON,item:'',size:'',qty:1,date:'',time:'',memo:''});cnt.ok++;beep(true);flash('読み取り成功：'+n,true);}
   saveAll();updCnt();renderPend();}
 async function camStart(){
   if(mode==='scan')return;
@@ -155,20 +155,25 @@ function loop(){
 function camStop(){mode='idle';clearTimeout(loopT);try{reader.reset();}catch(e){}const c=$('#cam');if(c)c.classList.remove('on');st('停止中');}
 
 /* ===== 画面 ===== */
-let view='dash',arg=null,F='',SQ='',AQ='',MODE='card',NT={tpl:'shipped',ch:'mail',free:''};
+let view='dash',arg=null,F='',SQ='',AQ='',MODE='card',REGDIR='out',DF='',NT={tpl:'shipped',ch:'mail',free:''};
 const addrLabel=a=>a.name+(a.city?'（'+a.pref+a.city+'）':'');
 const sortA=()=>A.slice().sort((x,y)=>(y.fav?1:0)-(x.fav?1:0)||x.name.localeCompare(y.name,'ja'));
 const addrOpts=(sel,blank)=>(blank?'<option value="">（未設定）</option>':'')+sortA().map(a=>`<option value="${a.id}"${a.id===sel?' selected':''}>${a.fav?'★ ':''}${h(addrLabel(a))}</option>`).join('');
 const snap=a=>({name:a.name,contact:a.contact||'',zip:a.zip||'',addr:(a.pref||'')+(a.city||'')+(a.street||'')+(a.bldg?' '+a.bldg:''),tel:a.tel||''});
-const flt=s=>(F==='要確認'?['持戻り','調査中'].includes(s.status):(!F||s.status===F))&&(!SQ||[s.no,s.to.name,s.item,s.shipDate,s.status].join(' ').includes(SQ));
+const nm=s=>s.to.name||'（届け先未設定）';
+const flt=s=>(!DF||(s.dir||'out')===DF)&&(F==='要確認'?['持戻り','調査中'].includes(s.status):(!F||s.status===F))&&(!SQ||[s.no,s.to.name,s.item,s.shipDate,s.status].join(' ').includes(SQ));
 const V={};
 V.dash=()=>{const c=k=>S.filter(s=>s.status===k).length,chk=S.filter(s=>['持戻り','調査中'].includes(s.status)).length;
   const card=(l,n,f)=>`<button class="stat" data-a="dgo" data-s="${f}"><b>${n}</b><span>${l}</span></button>`;
   return `<div class="cards">${card('登録荷物数',S.length,'')}${card('発送準備中',c('発送準備中'),'発送準備中')}${card('発送済み',c('発送済み'),'発送済み')}${card('輸送中',c('輸送中'),'輸送中')}${card('配達中',c('配達中'),'配達中')}${card('配達完了',c('配達完了'),'配達完了')}${card('要確認',chk,'要確認')}</div>
-  <section style="margin-top:12px"><h2>最近登録した荷物</h2>${S.slice(0,5).map(s=>`<div class="item" data-a="sopen" data-id="${s.id}"><span class="num">${h(s.no)}</span> <span class="tag">${h(s.status)}</span><div class="note">${h(s.to.name)}｜${h(s.item||'品名未入力')}</div></div>`).join('')||'<p class="note">まだ荷物がありません。「荷物登録」から始めてください。</p>'}</section>
+  <section style="margin-top:12px"><h2>最近登録した荷物</h2>${S.slice(0,5).map(s=>`<div class="item" data-a="sopen" data-id="${s.id}"><span class="num">${h(s.no)}</span> <span class="tag">${h(s.status)}</span><div class="note">${h(nm(s))}｜${h(s.item||'品名未入力')}</div></div>`).join('')||'<p class="note">まだ荷物がありません。「荷物登録」から始めてください。</p>'}</section>
   <section><h2>最近の配送状況変更</h2>${H.slice(0,5).map(x=>`<div class="note">${fdt(x.ts)}　${h(x.no)}：${h(x.from||'新規')} → ${h(x.to)}（${h(x.src)}）</div>`).join('')||'<p class="note">変更履歴はありません。</p>'}</section>`;};
 
-V.reg=()=>`<section><h2>① 共通のお届け先</h2><select id="common">${addrOpts(COMMON,true)}</select><p class="note">住所録にない場合は、先に「住所録」で登録してください。読み取り途中でも変更できます。</p></section>
+V.reg=()=>`<div class="row"><button class="${REGDIR==='out'?'main':'alt'}" data-a="rdir" data-d="out">発送する荷物</button><button class="${REGDIR==='in'?'main':'alt'}" data-a="rdir" data-d="in">届く荷物</button></div>
+<section><h2>① ${REGDIR==='in'?'送り主（任意）':'共通のお届け先（任意）'}</h2><select id="common">${addrOpts(COMMON,true)}</select>
+<details><summary class="note">＋ ${REGDIR==='in'?'送り主':'お届け先'}をその場で入力（住所録にも自動保存）</summary>
+<input data-q="name" placeholder="氏名・会社名"><input data-q="contact" placeholder="担当者名"><div class="g2"><input data-q="zip" placeholder="郵便番号"><input data-q="tel" placeholder="電話番号"></div><input data-q="street" placeholder="住所"><button class="alt" data-a="qadd">追加して使う</button></details>
+<p class="note">届け先は未設定のままでも登録できます。あとから荷物詳細で入力・変更できます。</p></section>
 <section><h2>② 送り状を連続で読み取る</h2>
 <div class="cam" id="cam"><video id="video" playsinline muted></video><div class="guide"></div><div class="flash" id="flash"></div></div>
 <div style="display:none"><label class="note">ズーム<input type="range" id="zoom"></label></div>
@@ -189,10 +194,10 @@ function renderPend(){const e=$('#pend');if(!e)return;
 function bulk(){
   const used=new Set(S.map(s=>s.no)),ok=[],ng=[];
   P.forEach(p=>{const a=A.find(x=>x.id===p.addrId);p.err='';
-    if(!a)p.err='お届け先が未設定です';else if(used.has(p.no))p.err='伝票番号が重複しています';
+    if(used.has(p.no))p.err='伝票番号が重複しています';
     if(p.err){ng.push(p);return;}
     used.add(p.no);
-    ok.push({id:uid(),no:p.no,carrier:'ヤマト運輸',shipDate:today(),created:nowS(),updated:nowS(),status:'発送準備中',memo:p.memo,from:{name:CFG.name||'',zip:CFG.zip||'',addr:CFG.addr||'',tel:CFG.tel||''},to:snap(a),item:p.item,size:p.size,qty:p.qty,service:'宅急便',fare:'',pay:'',wantDate:p.date,wantTime:p.time});});
+    ok.push({id:uid(),no:p.no,carrier:'ヤマト運輸',shipDate:today(),created:nowS(),updated:nowS(),dir:p.dir||'out',status:(p.dir==='in'?'輸送中':'発送準備中'),memo:p.memo,from:{name:CFG.name||'',zip:CFG.zip||'',addr:CFG.addr||'',tel:CFG.tel||''},to:a?snap(a):{name:'',contact:'',zip:'',addr:'',tel:''},item:p.item,size:p.size,qty:p.qty,service:'宅急便',fare:'',pay:'',wantDate:p.date,wantTime:p.time});});
   if(!ok.length){saveAll();renderPend();toast('登録できる荷物がありません');return;}
   if(!confirm('登録予定 '+ok.length+' 件、エラー '+ng.length+' 件。一括登録しますか？'))return;
   const S0=S,H0=H;
@@ -210,15 +215,16 @@ function alist(){const l=sortA().filter(a=>!AQ||Object.values(a).join(' ').inclu
 V.aform=id=>{const a=A.find(x=>x.id===id)||{};return `<section><h2>${id?'住所を編集':'住所を新規登録'}</h2>${AF.map(([k,l])=>`<label class="note">${l}<input data-k="${k}" value="${h(a[k]||'')}"></label>`).join('')}
 <div class="row"><button class="main" data-a="asave" data-id="${id||''}">保存</button><button class="alt" data-a="nav" data-v="addr">キャンセル</button></div></section>`;};
 
-V.ships=()=>`<div class="row"><input id="sq" placeholder="伝票番号・届け先・品名・発送日で検索" value="${h(SQ)}" style="flex:3"><select id="sf" style="flex:2"><option value="">すべて</option>${STAT.concat('要確認').map(s=>`<option${s===F?' selected':''}>${s}</option>`).join('')}</select></div>
+V.ships=()=>`<div class="row"><input id="sq" placeholder="伝票番号・届け先・品名・発送日で検索" value="${h(SQ)}" style="flex:3"><select id="sd" style="flex:2"><option value="">発送・受取</option><option value="out"${DF==='out'?' selected':''}>発送のみ</option><option value="in"${DF==='in'?' selected':''}>受取のみ</option></select><select id="sf" style="flex:2"><option value="">すべて</option>${STAT.concat('要確認').map(s=>`<option${s===F?' selected':''}>${s}</option>`).join('')}</select></div>
 <div class="row"><button class="sm alt" data-a="mode">${MODE==='card'?'一覧表示に切替':'カード表示に切替'}</button></div><div id="slist">${slist()}</div>`;
 function slist(){const l=S.filter(flt);
-  return `<div class="${MODE==='card'?'':'compact'}">`+(l.map(s=>`<div class="item" data-a="sopen" data-id="${s.id}"><div class="top"><span class="num">${h(s.no)}</span><span class="tag">${h(s.status)}</span></div>
-  <div>${h(s.to.name)}</div><div class="meta note">${h(s.item||'品名未入力')}｜発送日 ${h(fd(s.shipDate))}｜${h(s.carrier)}｜更新 ${fdt(s.updated)}</div></div>`).join('')||'<p class="note">該当する荷物がありません。</p>')+'</div>';}
+  return `<div class="${MODE==='card'?'':'compact'}">`+(l.map(s=>`<div class="item" data-a="sopen" data-id="${s.id}"><div class="top"><span class="num">${h(s.no)}</span><span>${s.dir==='in'?'<span class="tag">受取</span> ':''}<span class="tag">${h(s.status)}</span></span></div>
+  <div>${h(nm(s))}</div><div class="meta note">${h(s.item||'品名未入力')}｜発送日 ${h(fd(s.shipDate))}｜${h(s.carrier)}｜更新 ${fdt(s.updated)}</div></div>`).join('')||'<p class="note">該当する荷物がありません。</p>')+'</div>';}
 V.detail=id=>{const s=S.find(x=>x.id===id);if(!s)return '<p>荷物が見つかりません。</p>';
   const inp=(k,l,t)=>`<label class="note">${l}<input data-k="${k}" type="${t||'text'}" value="${h(s[k])}"></label>`;
   return `<button class="alt sm" data-a="nav" data-v="ships">← 一覧へ</button>
-<section><h2 class="num">${h(s.no)}</h2><div>${h(s.to.name)} ${h(s.to.contact)}</div><div class="note">〒${h(s.to.zip)} ${h(s.to.addr)} ${h(s.to.tel)}</div>
+<section><h2 class="num">${h(s.no)}</h2><div class="note">${s.dir==='in'?'送り主':'お届け先'}（直接入力できます）</div>
+${[['name','氏名・会社名'],['contact','担当者名'],['zip','郵便番号'],['addr','住所'],['tel','電話番号']].map(([k,l])=>`<input data-t="${k}" placeholder="${l}" value="${h(s.to[k])}">`).join('')}
 <div class="row"><select id="chgsel">${addrOpts('',true)}</select><button class="alt sm" data-a="chgto">届け先を差し替え</button></div>
 <button class="alt sm" data-a="toaddr">この届け先を住所録に登録</button></section>
 <section><h2>配送状況</h2><select id="st">${STAT.map(x=>`<option${x===s.status?' selected':''}>${x}</option>`).join('')}</select>
@@ -258,6 +264,11 @@ function go(v,a){if(view==='reg'&&v!=='reg')camStop();view=v;arg=a;render();scro
 
 const act={
  nav:t=>go(t.dataset.v),
+ rdir:t=>{camStop();REGDIR=t.dataset.d;render();},
+ qadd:()=>{const o={};document.querySelectorAll('[data-q]').forEach(i=>o[i.dataset.q]=i.value.trim());
+   if(!o.name){toast('氏名・会社名を入力してください');return;}
+   const a=Object.assign({id:uid(),fav:false,pref:'',city:'',bldg:'',email:'',memo:''},o);A.push(a);COMMON=a.id;saveAll();
+   $('#common').innerHTML=addrOpts(COMMON,true);document.querySelectorAll('[data-q]').forEach(i=>i.value='');document.querySelector('details').open=false;renderPend();toast('追加して選択しました');},
  dgo:t=>{F=t.dataset.s;SQ='';go('ships');},
  scanStart:camStart,
  scanPause:()=>{if(mode==='scan'){mode='pause';st('一時停止中');}},
@@ -276,7 +287,7 @@ const act={
  adel:t=>{if(confirm('この住所を削除しますか？（登録済みの荷物の届け先は変わりません）')){A=A.filter(x=>x.id!==t.dataset.id);saveAll();render();}},
  mode:()=>{MODE=MODE==='card'?'list':'card';render();},
  sopen:t=>go('detail',t.dataset.id),
- ssave:()=>{const s=S.find(x=>x.id===arg);document.querySelectorAll('[data-k]').forEach(i=>s[i.dataset.k]=i.value);
+ ssave:()=>{const s=S.find(x=>x.id===arg);document.querySelectorAll('[data-k]').forEach(i=>s[i.dataset.k]=i.value);document.querySelectorAll('[data-t]').forEach(i=>s.to[i.dataset.t]=i.value.trim());
    const ns=$('#st').value;if(ns!==s.status){H.unshift({id:uid(),sid:s.id,no:s.no,ts:nowS(),from:s.status,to:ns,src:'手動'});s.status=ns;}
    s.updated=nowS();saveAll();toast('保存しました');render();},
  sdel:()=>{if(confirm('この荷物を削除しますか？')){S=S.filter(x=>x.id!==arg);saveAll();go('ships');}},
@@ -302,6 +313,7 @@ document.addEventListener('input',e=>{const t=e.target;
   else if(t.id==='free'){NT.free=t.value;$('#pv').textContent=gen(S.find(x=>x.id===arg),NT.tpl,NT.ch);}});
 document.addEventListener('change',e=>{const t=e.target;
   if(t.id==='common'){const old=COMMON;COMMON=t.value;P.forEach(p=>{if(!p.addrId||p.addrId===old)p.addrId=COMMON;});saveAll();renderPend();}
+  else if(t.id==='sd'){DF=t.value;$('#slist').innerHTML=slist();}
   else if(t.id==='sf'){F=t.value;$('#slist').innerHTML=slist();}
   else if(t.id==='ntpl'||t.id==='nch'){NT[t.id==='ntpl'?'tpl':'ch']=t.value;render();}
   else if(t.dataset.f){const p=P.find(x=>x.id===t.closest('[data-id]').dataset.id);if(!p)return;
