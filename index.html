@@ -1,244 +1,327 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ヤマト送り状読み取りテスト v0.3</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>送り状バーコード読み取り（ヤマト運輸）</title>
 <style>
-:root{font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;color:#172033;background:#f4f6fa}
-*{box-sizing:border-box}body{margin:0;padding:18px;max-width:760px;margin-inline:auto}
-header{margin:8px 0 20px}h1{font-size:23px;margin:0 0 6px}.muted{color:#667085;font-size:13px;line-height:1.6}
-.panel{background:white;border:1px solid #e3e7ef;border-radius:16px;padding:16px;margin:14px 0;box-shadow:0 3px 12px #17203308}
-h2{font-size:16px;margin:0 0 12px}.actions{display:flex;gap:8px;flex-wrap:wrap}
-button,.filebtn{border:0;border-radius:10px;padding:12px 15px;font-size:14px;font-weight:650;background:#152238;color:white;cursor:pointer}
-button.secondary,.filebtn.secondary{background:#edf1f7;color:#172033}
-input{width:100%;padding:11px;border:1px solid #d5dbe5;border-radius:9px;font:inherit;background:white}
-label{display:block;font-size:13px;font-weight:650;margin:12px 0 6px}
-video{width:100%;max-height:360px;background:#101828;border-radius:12px;display:none}
-#preview{width:100%;max-height:320px;object-fit:contain;border-radius:10px;display:none;background:#eef1f5}
-.status{padding:10px 12px;border-radius:10px;background:#f0f4fa;color:#475467;font-size:13px;margin-top:12px}
-.status.ok{background:#eaf8ef;color:#17663a}.status.err{background:#fff0ef;color:#a12b22}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.resultnum{font-size:23px;font-weight:750;letter-spacing:.04em;overflow-wrap:anywhere}
-.small{font-size:12px;color:#667085}
-@media(max-width:520px){.grid{grid-template-columns:1fr}}
+:root{--bg:#f6f5f0;--card:#fff;--ink:#1d1d1b;--sub:#6b6a63;--line:#dcdad0;--accent:#f2b400;--ok:#1b7f3b;--ng:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--card:#1f1f1c;--ink:#f1f0ea;--sub:#9d9b92;--line:#34332e;--ok:#5fcf80;--ng:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.25rem;margin:8px 0 4px}
+p.lead{color:var(--sub);margin:0 0 16px;font-size:.9rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+h2{font-size:1rem;margin:0 0 10px}
+.cam{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;display:none}
+.cam.on{display:block}
+.cam video{width:100%;height:100%;object-fit:cover}
+.guide{position:absolute;left:8%;right:8%;top:38%;height:24%;border:2px solid var(--accent);border-radius:6px;pointer-events:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button,label.btn{font:inherit;border:1px solid var(--ink);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;cursor:pointer;min-height:44px}
+button.alt,label.btn{background:transparent;color:var(--ink)}
+button.main{background:var(--accent);color:#1d1d1b;border-color:var(--accent);font-weight:700}
+button:focus-visible,label.btn:focus-within,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=range]{width:100%}
+input[type=text]{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%;font-variant-numeric:tabular-nums}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px}
+dt{color:var(--sub);font-size:.85rem}dd{margin:0;word-break:break-all}
+.num{font-size:1.5rem;font-weight:700;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.status{font-weight:700}.ok{color:var(--ok)}.ng{color:var(--ng)}
+#preview{max-width:100%;border-radius:8px;margin-top:10px;display:none}
+.note{font-size:.8rem;color:var(--sub);margin:8px 0 0}
+pre{margin:8px 0 0;font-size:.8rem;white-space:pre-wrap}
 </style>
 </head>
 <body>
-<header>
-  <h1>送り状読み取りテスト</h1>
-  <div class="muted">ヤマト運輸などの送り状をカメラ・画像から読み取り、バーコードの内容と伝票情報を確認する簡易テスト画面です。</div>
-</header>
+<main>
+<h1>送り状バーコード読み取り</h1>
+<p class="lead">ヤマト運輸の送り状（NW-7 / CODABAR）から伝票番号を取得します。画像・映像は端末内で処理され、外部へ送信されません。</p>
 
-<section class="panel">
-  <h2>1. 送り状を読み取る</h2>
-  <div class="actions">
-    <button id="start">カメラで読み取る</button>
-    <button id="stop" class="secondary" disabled>カメラ停止</button>
-    <label class="filebtn secondary" for="imageFile">画像を選択</label>
-    <input id="imageFile" type="file" accept="image/*" capture="environment" hidden>
-  </div>
-  <video id="video" playsinline muted></video>
-  <canvas id="canvas" hidden></canvas>
-  <img id="preview" alt="選択した送り状画像">
-  <div id="status" class="status">カメラを起動するか、撮影済みの送り状画像を選択してください。</div>
-  <p class="small">※送り状全体ではなく、バーコード部分が画面内に大きく写るように近づけてください。ピントが合うまで少し待ち、反射や影を避けてください。画像はこの画面内で処理し、サーバーには送信しません。</p>
+<section>
+<h2>カメラで読み取る</h2>
+<div class="cam" id="cam"><video id="video" playsinline muted></video><div class="guide"></div></div>
+<div class="row">
+<button class="main" id="startBtn">カメラを起動</button>
+<button class="alt" id="stopBtn" disabled>停止</button>
+</div>
+<div id="zoomWrap" style="display:none;margin-top:10px"><label>ズーム <input type="range" id="zoom"></label></div>
+<p class="note" id="camInfo">HTTPS環境で背面カメラを使用します。枠内にバーコードを合わせてください。</p>
 </section>
 
-<section class="panel">
-  <h2>2. 読み取り結果</h2>
-  <div class="small">黒いバーと白い隙間の幅を解析してデコードした結果（印字された数字のOCRではありません）</div>
-  <div id="barcodeValue" class="resultnum">未読み取り</div>
-  <label for="tracking">お問い合わせ伝票番号（編集できます）</label>
-  <input id="tracking" inputmode="numeric" placeholder="読み取り結果がここに入ります">
-  <div class="small" style="margin-top:8px">バーコードの種類：<span id="format">—</span></div>
-  <div class="small" style="margin-top:5px">読み取り値（開始・終了記号を除いた番号）：<strong id="normalized">—</strong></div>
+<section>
+<h2>撮影済み画像から読み取る</h2>
+<label class="btn">画像を選択<input type="file" id="file" accept="image/*"></label>
+<img id="preview" alt="選択した画像">
+<p class="note" id="imgInfo">下部のバーコード領域を優先し、拡大・コントラスト補正・二値化・回転を順に試します。</p>
 </section>
 
-<section class="panel">
-  <h2>3. 伝票情報を確認・入力</h2>
-  <div class="muted">まずは読み取り精度を確認するため、バーコード番号以外の項目は手入力できるようにしています。画像から住所・氏名などを自動で文字認識する機能は、この試作版にはまだ含めていません。</div>
-  <div class="grid">
-    <div><label for="sender">ご依頼主</label><input id="sender" placeholder="送り主"></div>
-    <div><label for="recipient">お届け先</label><input id="recipient" placeholder="受取人"></div>
-    <div><label for="postal">郵便番号</label><input id="postal" placeholder="例：656-0020"></div>
-    <div><label for="phone">電話番号</label><input id="phone" placeholder="電話番号"></div>
-  </div>
-  <label for="address">お届け先住所</label><input id="address" placeholder="都道府県・市区町村・番地">
-  <label for="memo">品名・メモ</label><input id="memo" placeholder="品名など">
-  <div class="actions" style="margin-top:16px">
-    <button id="save">この内容を画面内に保存</button>
-    <button id="clear" class="secondary">入力をクリア</button>
-  </div>
-  <div id="saved" class="status" style="display:none"></div>
+<section>
+<h2>結果</h2>
+<dl>
+<dt>状態</dt><dd class="status" id="rStatus">待機中</dd>
+<dt>規格</dt><dd id="rFormat">-</dd>
+<dt>生の結果</dt><dd id="rRaw">-</dd>
+<dt>伝票番号</dt><dd class="num" id="rNum">-</dd>
+</dl>
+<p class="note" id="rMsg"></p>
 </section>
-<div class="muted" style="text-align:center;padding:8px 0 24px">試作版 v0.5 ・ CODABAR全桁検証／部分的な誤検出を除外／公式追跡サービスとは未連携です。</div>
+
+<section>
+<h2>手入力</h2>
+<input type="text" id="manual" inputmode="numeric" placeholder="伝票番号（数字のみ）" maxlength="16" autocomplete="off">
+<div class="row"><button class="alt" id="manualBtn">この番号を使う</button></div>
+</section>
+
+<section>
+<h2>動作テスト</h2>
+<button class="alt" id="testBtn">検証ロジックを確認</button>
+<pre id="testOut"></pre>
+<p class="note">実際の送り状・iPhone背面カメラでの読み取りは、実機で確認してください。</p>
+</section>
+</main>
 
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
+(function(){
+'use strict';
 const $=id=>document.getElementById(id);
-const video=$('video'), status=$('status');
-let reader=null, controls=null;
-function say(msg,kind=''){status.textContent=msg;status.className='status '+kind}
-function makeReader(){
-  const hints=new Map();
-  hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODABAR]);
-  return new ZXing.BrowserMultiFormatReader(hints,180);
+
+/* ===== ZXing設定：CODABAR専用・TRY_HARDER（変更しない） ===== */
+const hints=new Map();
+hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODABAR]);
+const reader=new ZXing.BrowserMultiFormatReader(hints,250);
+
+/* ===== 誤検出防止：開始/終了文字＋8〜16桁 ===== */
+const PATTERN=/^([A-D])([0-9]{8,16})([A-D])$/i;
+function validate(raw){
+  const m=String(raw||'').match(PATTERN);
+  return m?m[2]:null;
 }
-function isCodabarFormat(format){
-  return format===ZXing.BarcodeFormat.CODABAR || String(format).toUpperCase()==='CODABAR';
+const FORMAT_NAMES={CODABAR:'CODABAR（NW-7）'};
+function formatName(f){
+  const key=ZXing.BarcodeFormat[f];
+  return FORMAT_NAMES[key]||key||'不明';
 }
-function setCode(text,format){
-  const raw=String(text||'').trim();
-  const isCodabar=isCodabarFormat(format);
-  // NW-7/CODABARは開始・終了文字(A-D)で囲まれた数字列として検証する。
-  // 数字が数文字しかない部分的な誤検出は成功扱いにしない。
-  const match=raw.match(/^([A-D])([0-9]{8,16})([A-D])$/i);
-  if(!isCodabar || !match){
-    say('バーコードの一部分だけを誤検出した可能性があります。番号として採用せず、バーコード全体が映るように調整してください。','err');
+
+/* ===== 結果表示 ===== */
+function show(state,format,raw,num,msg){
+  const s=$('rStatus');
+  s.textContent=state;
+  s.className='status '+(state==='成功'?'ok':state==='失敗'?'ng':'');
+  $('rFormat').textContent=format||'-';
+  $('rRaw').textContent=raw||'-';
+  $('rNum').textContent=num||'-';
+  $('rMsg').textContent=msg||'';
+}
+function handleResult(result){
+  const raw=result.getText();
+  const num=validate(raw);
+  if(!num){
+    show('失敗',formatName(result.getBarcodeFormat()),raw,null,'バーコードの一部のみ、または規格外の結果です（開始・終了文字と8〜16桁の数字が必要）。成功扱いにしていません。');
     return false;
   }
-  const normalized=match[2];
-  $('barcodeValue').textContent=raw;
-  $('tracking').value=normalized;
-  $('format').textContent='CODABAR（NW-7）';
-  if($('normalized'))$('normalized').textContent=normalized;
-  say('バーコード全体を読み取りました。印字された番号と照合してください。','ok');
+  show('成功',formatName(result.getBarcodeFormat()),raw,num,'開始・終了文字を除いた番号です。');
   return true;
 }
+
+/* ===== カメラ ===== */
+let track=null,running=false;
 async function startCamera(){
-  if(!window.ZXing){say('読み取りライブラリを読み込めません。通信環境を確認してください。','err');return}
+  if(running)return;
+  if(!window.isSecureContext){show('失敗',null,null,null,'カメラはHTTPS環境でのみ利用できます。');return;}
+  $('cam').classList.add('on');
+  $('startBtn').disabled=true;$('stopBtn').disabled=false;
+  running=true;
+  show('読み取り中',null,null,null,'バーコードを枠内に合わせてください。');
+  const constraints={audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920,min:1280},height:{ideal:1080,min:720}}};
   try{
-    reader=makeReader();
-    video.style.display='block';$('preview').style.display='none';
-    say('高解像度カメラを起動しています…');
-    const constraints={audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}};
-    controls=await reader.decodeFromConstraints(constraints,video,(result,err)=>{
-      if(result && setCode(result.getText(),result.getBarcodeFormat())){stopCamera()}
-    });
-    $('start').disabled=true;$('stop').disabled=false;
-    const track=video.srcObject && video.srcObject.getVideoTracks()[0];
-    if(track && track.applyConstraints){
-      const caps=track.getCapabilities?track.getCapabilities():{};
-      const advanced={};
-      if(caps.focusMode && caps.focusMode.includes('continuous'))advanced.focusMode='continuous';
-      if(caps.zoom && caps.zoom.min!==undefined)advanced.zoom=Math.min(caps.zoom.max,Math.max(caps.zoom.min,2));
-      if(Object.keys(advanced).length)track.applyConstraints({advanced:[advanced]}).catch(()=>{});
-    }
-    say('バーコード全体を画面いっぱいに近づけてください。ピントが合うまでゆっくり動かします。');
-  }catch(e){say('カメラを起動できませんでした。Safariのカメラ許可を確認してください。','err')}
+    reader.decodeFromConstraints(constraints,$('video'),(result,err)=>{
+      if(!running)return;
+      if(result&&handleResult(result)){stopCamera();}
+      /* 失敗時は何もせず解析を継続 */
+    }).catch(onCamError);
+    setTimeout(setupTrack,1000);
+  }catch(e){onCamError(e);}
 }
-function stopCamera(){
-  if(controls){try{controls.stop()}catch(e){}controls=null}
-  if(reader){try{reader.reset()}catch(e){}}
-  if(video.srcObject){video.srcObject.getTracks().forEach(t=>t.stop());video.srcObject=null}
-  $('start').disabled=false;$('stop').disabled=true;
-  video.style.display='none';
-}
-$('start').onclick=startCamera;
-$('stop').onclick=stopCamera;
-async function decodeCanvas(canvas,reader){return await reader.decodeFromCanvas(canvas)}
-function drawVariant(img,mode,rotation=0){
-  const sourceW=img.naturalWidth||img.width,sourceH=img.naturalHeight||img.height;
-  const maxSide=2400,scale=Math.min(3,maxSide/Math.max(sourceW,sourceH));
-  const w=Math.max(1,Math.round(sourceW*scale)),h=Math.max(1,Math.round(sourceH*scale));
-  const c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});
-  if(rotation%180===0){c.width=w;c.height=h}else{c.width=h;c.height=w}
-  ctx.save();ctx.translate(c.width/2,c.height/2);ctx.rotate(rotation*Math.PI/180);ctx.drawImage(img,-w/2,-h/2,w,h);ctx.restore();
-  if(mode!=='original'){
-    const data=ctx.getImageData(0,0,c.width,c.height),d=data.data;
-    for(let i=0;i<d.length;i+=4){
-      let y=.299*d[i]+.587*d[i+1]+.114*d[i+2];
-      if(mode==='contrast')y=Math.max(0,Math.min(255,(y-128)*1.65+128));
-      if(mode==='threshold')y=y>155?255:0;
-      d[i]=d[i+1]=d[i+2]=y;
-    }
-    ctx.putImageData(data,0,0);
-  }
-  return c;
-}
-function makeReader(){
-  const hints=new Map();
-  hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODABAR]);
-  return new ZXing.BrowserMultiFormatReader(hints,250);
-}
-function cropCanvas(img,topRatio,heightRatio,leftRatio=0,widthRatio=1){
-  const sw=img.naturalWidth,sh=img.naturalHeight;
-  const sx=Math.round(sw*leftRatio),sy=Math.round(sh*topRatio);
-  const sw2=Math.round(sw*widthRatio),sh2=Math.round(sh*heightRatio);
-  const scale=Math.min(3,2600/Math.max(sw2,sh2));
-  const c=document.createElement('canvas');
-  c.width=Math.max(1,Math.round(sw2*scale));c.height=Math.max(1,Math.round(sh2*scale));
-  const ctx=c.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(img,sx,sy,sw2,sh2,0,0,c.width,c.height);
-  return c;
-}
-function processCanvas(source,mode){
-  const c=document.createElement('canvas');c.width=source.width;c.height=source.height;
-  const ctx=c.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(source,0,0);
-  if(mode!=='original'){
-    const im=ctx.getImageData(0,0,c.width,c.height),d=im.data;
-    for(let i=0;i<d.length;i+=4){
-      let y=.299*d[i]+.587*d[i+1]+.114*d[i+2];
-      if(mode==='contrast')y=Math.max(0,Math.min(255,(y-128)*1.8+128));
-      if(mode==='threshold')y=y>150?255:0;
-      d[i]=d[i+1]=d[i+2]=y;
-    }
-    ctx.putImageData(im,0,0);
-  }
-  return c;
-}
-$('imageFile').onchange=async e=>{
-  const file=e.target.files[0];if(!file)return;
+function onCamError(e){
   stopCamera();
-  const url=URL.createObjectURL(file),img=$('preview');
-  img.src=url;img.style.display='block';video.style.display='none';
-  say('ヤマト手書き伝票向けに、画像全体と下部バーコード領域を順番に解析しています…');
-  img.onload=async()=>{
+  show('失敗',null,null,null,'カメラを起動できません：'+(e&&e.message?e.message:e));
+}
+async function setupTrack(){
+  const stream=$('video').srcObject;
+  if(!stream)return;
+  track=stream.getVideoTracks()[0];
+  if(!track||!track.getCapabilities)return;
+  const cap=track.getCapabilities();
+  const adv=[];
+  if(cap.focusMode&&cap.focusMode.includes('continuous'))adv.push({focusMode:'continuous'});
+  if(adv.length){try{await track.applyConstraints({advanced:adv});}catch(e){}}
+  if(cap.zoom){
+    const z=$('zoom');z.min=cap.zoom.min;z.max=cap.zoom.max;z.step=cap.zoom.step||0.1;
+    z.value=(track.getSettings().zoom)||cap.zoom.min;
+    $('zoomWrap').style.display='block';
+  }
+  const s=track.getSettings();
+  $('camInfo').textContent='解像度：'+s.width+'×'+s.height+(cap.zoom?'（ズーム可）':'');
+}
+$('zoom').addEventListener('input',e=>{
+  if(track)track.applyConstraints({advanced:[{zoom:parseFloat(e.target.value)}]}).catch(()=>{});
+});
+function stopCamera(){
+  running=false;
+  try{reader.reset();}catch(e){}
+  track=null;
+  $('cam').classList.remove('on');
+  $('zoomWrap').style.display='none';
+  $('startBtn').disabled=false;$('stopBtn').disabled=true;
+}
+$('startBtn').onclick=startCamera;
+$('stopBtn').onclick=()=>{stopCamera();show('待機中');};
+
+/* ===== 画像読み取り ===== */
+const imgReader=new ZXing.MultiFormatReader();
+imgReader.setHints(hints);
+
+function tryDecode(canvas){
+  const src=new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+  for(const B of [ZXing.HybridBinarizer,ZXing.GlobalHistogramBinarizer]){
     try{
-      if(!window.ZXing)throw new Error('ライブラリ未読込');
-      const r=makeReader();let found=null;
-      // 手書き送り状のバーコードは下部にあることが多いため、下部領域を優先して切り出す。
-      const crops=[
-        cropCanvas(img,.62,.38),
-        cropCanvas(img,.55,.45),
-        cropCanvas(img,.45,.55),
-        cropCanvas(img,0,1)
-      ];
-      outer: for(const crop of crops){
-        for(const mode of ['original','contrast','threshold']){
-          try{
-            const candidate=processCanvas(crop,mode);
-            const decoded=await r.decodeFromCanvas(candidate);
-            if(decoded && isCodabarFormat(decoded.getBarcodeFormat()) &&
-               /^[A-D][0-9]{8,16}[A-D]$/i.test(String(decoded.getText()).trim())){
-              found=decoded;break outer;
-            }
-          }catch(err){}
+      const r=imgReader.decode(new ZXing.BinaryBitmap(new B(src)));
+      if(r&&validate(r.getText()))return r;
+    }catch(e){/* 次の処理へ */}
+  }
+  return null;
+}
+function crop(img,yRatio,hRatio,scale,angle){
+  const sw=img.naturalWidth,sh=img.naturalHeight;
+  const sy=Math.floor(sh*yRatio),ch=Math.floor(sh*hRatio);
+  let w=Math.round(sw*scale),h=Math.round(ch*scale);
+  const MAX=3200;
+  if(w>MAX){h=Math.round(h*MAX/w);w=MAX;}
+  const c=document.createElement('canvas');
+  const rot=angle%180!==0;
+  c.width=rot?h:w;c.height=rot?w:h;
+  const x=c.getContext('2d',{willReadFrequently:true});
+  x.translate(c.width/2,c.height/2);
+  x.rotate(angle*Math.PI/180);
+  x.drawImage(img,0,sy,sw,ch,-w/2,-h/2,w,h);
+  return c;
+}
+function contrast(c,factor){
+  const o=document.createElement('canvas');o.width=c.width;o.height=c.height;
+  const x=o.getContext('2d',{willReadFrequently:true});
+  x.drawImage(c,0,0);
+  const d=x.getImageData(0,0,o.width,o.height),p=d.data;
+  for(let i=0;i<p.length;i+=4){
+    const g=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
+    const v=Math.max(0,Math.min(255,(g-128)*factor+128));
+    p[i]=p[i+1]=p[i+2]=v;
+  }
+  x.putImageData(d,0,0);return o;
+}
+function binarize(c,th){
+  const o=document.createElement('canvas');o.width=c.width;o.height=c.height;
+  const x=o.getContext('2d',{willReadFrequently:true});
+  x.drawImage(c,0,0);
+  const d=x.getImageData(0,0,o.width,o.height),p=d.data;
+  let t=th;
+  if(t==null){ /* 大津法 */
+    const h=new Array(256).fill(0);
+    for(let i=0;i<p.length;i+=4)h[Math.round(0.299*p[i]+0.587*p[i+1]+0.114*p[i+2])]++;
+    const n=p.length/4;let sum=0;for(let i=0;i<256;i++)sum+=i*h[i];
+    let sb=0,wb=0,best=0;t=128;
+    for(let i=0;i<256;i++){wb+=h[i];if(!wb)continue;const wf=n-wb;if(!wf)break;sb+=i*h[i];
+      const mb=sb/wb,mf=(sum-sb)/wf,v=wb*wf*(mb-mf)*(mb-mf);if(v>best){best=v;t=i;}}
+  }
+  for(let i=0;i<p.length;i+=4){
+    const g=0.299*p[i]+0.587*p[i+1]+0.114*p[i+2];
+    p[i]=p[i+1]=p[i+2]=g>t?255:0;
+  }
+  x.putImageData(d,0,0);return o;
+}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+
+async function scanImage(img){
+  /* 領域：下部優先 → 下半分 → 全体 */
+  const regions=[[0.65,0.35],[0.50,0.50],[0.75,0.25],[0,1]];
+  const scales=[1,1.5,2];
+  const angles=[0,90,270,180];
+  let n=0;
+  for(const [y,h] of regions){
+    for(const s of scales){
+      for(const a of angles){
+        const base=crop(img,y,h,s,a);
+        const variants=[
+          ()=>base,                       /* 元画像 */
+          ()=>contrast(base,1.8),         /* コントラスト補正 */
+          ()=>contrast(base,3),
+          ()=>binarize(base,null),        /* 二値化（大津） */
+          ()=>binarize(base,110),
+          ()=>binarize(base,150)
+        ];
+        for(const v of variants){
+          n++;
+          const r=tryDecode(v());
+          if(r)return {result:r,tries:n};
         }
+        await tick();
+        $('imgInfo').textContent='解析中… '+n+'回試行';
       }
-      if(!found)throw new Error('not found');
-      setCode(found.getText(),found.getBarcodeFormat());
-    }catch(err){
-      say('読み取れませんでした。バーコード部分を画面いっぱいに撮影するか、画像を横向きにして再度お試しください。','err');
-    }finally{URL.revokeObjectURL(url)}
+    }
+  }
+  return {result:null,tries:n};
+}
+$('file').addEventListener('change',e=>{
+  const f=e.target.files&&e.target.files[0];
+  if(!f)return;
+  const url=URL.createObjectURL(f);
+  const img=new Image();
+  img.onload=async()=>{
+    $('preview').src=url;$('preview').style.display='block';
+    show('読み取り中',null,null,null,'画像を解析しています。');
+    const {result,tries}=await scanImage(img);
+    $('imgInfo').textContent=tries+'回試行しました。';
+    if(result)handleResult(result);
+    else show('失敗',null,null,null,'バーコードを読み取れませんでした。バーコードが大きく写る画像で再試行するか、手入力してください。');
   };
+  img.onerror=()=>show('失敗',null,null,null,'画像を読み込めませんでした。');
+  img.src=url;
   e.target.value='';
+});
+
+/* ===== 手入力 ===== */
+$('manualBtn').onclick=()=>{
+  const v=$('manual').value.trim();
+  if(!/^[0-9]{8,16}$/.test(v)){show('失敗','手入力',v||null,null,'8〜16桁の数字で入力してください。');return;}
+  show('成功','手入力',v,v,'手入力された番号です。');
 };
-$('save').onclick=()=>{
- const data={};
- ['tracking','sender','recipient','postal','phone','address','memo'].forEach(id=>data[id]=$(id).value);
- $('saved').style.display='block';
- $('saved').textContent='画面内に保存しました：'+(data.tracking||'伝票番号未入力')+'（ページを閉じると消えます）';
+
+/* ===== 検証ロジックのテスト ===== */
+$('testBtn').onclick=()=>{
+  const cases=[
+    ['A500489216463A','500489216463','サンプル：開始・終了文字を除去'],
+    ['a500489216463b','500489216463','小文字・A〜D混在'],
+    ['A500A',null,'部分読み取りは失敗扱い'],
+    ['500489216463',null,'開始・終了文字なしは失敗扱い'],
+    ['A1234567A',null,'7桁（8桁未満）は失敗扱い'],
+    ['A12345678901234567A',null,'17桁（16桁超）は失敗扱い'],
+    ['',null,'空文字は失敗扱い']
+  ];
+  let ok=0;
+  const lines=cases.map(([raw,exp,label])=>{
+    const got=validate(raw),pass=got===exp;if(pass)ok++;
+    return (pass?'OK  ':'NG  ')+label+'  →  '+(got===null?'失敗':got);
+  });
+  lines.push('');
+  lines.push(ok+' / '+cases.length+' 件合格');
+  lines.push('形式名変換: '+formatName(ZXing.BarcodeFormat.CODABAR));
+  $('testOut').textContent=lines.join('\n');
 };
-$('clear').onclick=()=>{
- ['tracking','sender','recipient','postal','phone','address','memo'].forEach(id=>$(id).value='');
- $('barcodeValue').textContent='未読み取り';$('format').textContent='—';if($('normalized'))$('normalized').textContent='—';$('saved').style.display='none';
- say('入力をクリアしました。');
-};
+})();
 </script>
 </body>
 </html>
