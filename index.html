@@ -47,7 +47,7 @@ video{width:100%;max-height:360px;background:#101828;border-radius:12px;display:
 
 <section class="panel">
   <h2>2. 読み取り結果</h2>
-  <div class="small">バーコードから取得した文字列</div>
+  <div class="small">黒いバーと白い隙間の幅を解析してデコードした結果（印字された数字のOCRではありません）</div>
   <div id="barcodeValue" class="resultnum">未読み取り</div>
   <label for="tracking">お問い合わせ伝票番号（編集できます）</label>
   <input id="tracking" inputmode="numeric" placeholder="読み取り結果がここに入ります">
@@ -72,7 +72,7 @@ video{width:100%;max-height:360px;background:#101828;border-radius:12px;display:
   </div>
   <div id="saved" class="status" style="display:none"></div>
 </section>
-<div class="muted" style="text-align:center;padding:8px 0 24px">試作版 v0.3 ・ CODABAR対応／配送会社の公式追跡サービスとは未連携です。</div>
+<div class="muted" style="text-align:center;padding:8px 0 24px">試作版 v0.4 ・ 黒いバーと白い隙間を解析する方式／公式追跡サービスとは未連携です。</div>
 
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
@@ -83,20 +83,19 @@ function say(msg,kind=''){status.textContent=msg;status.className='status '+kind
 function makeReader(){
   const hints=new Map();
   hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[
-    ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.ITF,
-    ZXing.BarcodeFormat.CODABAR,ZXing.BarcodeFormat.CODE_39,
-    ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,
-    ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,
-    ZXing.BarcodeFormat.QR_CODE,ZXing.BarcodeFormat.DATA_MATRIX
-  ]);
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODABAR]);
   return new ZXing.BrowserMultiFormatReader(hints,180);
 }
 function setCode(text,format){
-  $('barcodeValue').textContent=text;
-  $('tracking').value=text;
+  const raw=String(text||'').trim();
+  // CODABARの開始・終了文字(A-D)を外し、番号だけを入力欄へ渡す。
+  const normalized=(String(format).toUpperCase()==='CODABAR' && /^[A-D][0-9:$+/.-]+[A-D]$/i.test(raw))
+    ? raw.slice(1,-1) : raw;
+  $('barcodeValue').textContent=raw;
+  $('tracking').value=normalized;
   $('format').textContent=format||'不明';
-  say('読み取り成功！印字された番号と一致しているか確認してください。','ok');
+  if($('normalized'))$('normalized').textContent=normalized;
+  say('黒いバーと白い間隔を解析して読み取りました（数字のOCRではありません）。','ok');
 }
 async function startCamera(){
   if(!window.ZXing){say('読み取りライブラリを読み込めません。通信環境を確認してください。','err');return}
@@ -152,13 +151,7 @@ function drawVariant(img,mode,rotation=0){
 function makeReader(){
   const hints=new Map();
   hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[
-    ZXing.BarcodeFormat.CODABAR,ZXing.BarcodeFormat.CODE_128,
-    ZXing.BarcodeFormat.ITF,ZXing.BarcodeFormat.CODE_39,
-    ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,
-    ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,
-    ZXing.BarcodeFormat.QR_CODE,ZXing.BarcodeFormat.DATA_MATRIX
-  ]);
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODABAR]);
   return new ZXing.BrowserMultiFormatReader(hints,250);
 }
 function cropCanvas(img,topRatio,heightRatio,leftRatio=0,widthRatio=1){
@@ -200,11 +193,10 @@ $('imageFile').onchange=async e=>{
       const r=makeReader();let found=null;
       // 手書き送り状のバーコードは下部にあることが多いため、下部領域を優先して切り出す。
       const crops=[
-        cropCanvas(img,0,1),
-        cropCanvas(img,.42,.58),
-        cropCanvas(img,.48,.42),
-        cropCanvas(img,.52,.34),
-        cropCanvas(img,.45,.48,.04,.92)
+        cropCanvas(img,.62,.38),
+        cropCanvas(img,.55,.45),
+        cropCanvas(img,.45,.55),
+        cropCanvas(img,0,1)
       ];
       outer: for(const crop of crops){
         for(const mode of ['original','contrast','threshold']){
@@ -231,7 +223,7 @@ $('save').onclick=()=>{
 };
 $('clear').onclick=()=>{
  ['tracking','sender','recipient','postal','phone','address','memo'].forEach(id=>$(id).value='');
- $('barcodeValue').textContent='未読み取り';$('format').textContent='—';$('normalized').textContent='—';$('saved').style.display='none';
+ $('barcodeValue').textContent='未読み取り';$('format').textContent='—';if($('normalized'))$('normalized').textContent='—';$('saved').style.display='none';
  say('入力をクリアしました。');
 };
 </script>
