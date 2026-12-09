@@ -14,10 +14,10 @@ h1{font-size:1.25rem;margin:8px 0 4px}
 p.lead{color:var(--sub);margin:0 0 16px;font-size:.9rem}
 section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
 h2{font-size:1rem;margin:0 0 10px}
-.cam{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9;display:none}
+.cam{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:3/4;max-height:70vh;width:100%;display:none}
 .cam.on{display:block}
 .cam video{width:100%;height:100%;object-fit:cover}
-.guide{position:absolute;left:8%;right:8%;top:38%;height:24%;border:2px solid var(--accent);border-radius:6px;pointer-events:none}
+.guide{position:absolute;left:5%;right:5%;top:30%;height:40%;border:2px solid var(--accent);border-radius:6px;pointer-events:none}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 button,label.btn{font:inherit;border:1px solid var(--ink);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;cursor:pointer;min-height:44px}
 button.alt,label.btn{background:transparent;color:var(--ink)}
@@ -141,10 +141,13 @@ async function startCamera(){
   try{
     reader.decodeFromConstraints(constraints,$('video'),(result,err)=>{
       if(!running)return;
-      if(result&&handleResult(result)){stopCamera();}
-      /* 失敗時は何もせず解析を継続 */
+      if(result){
+        if(validate(result.getText())){handleResult(result);stopCamera();}
+        else show('読み取り中',formatName(result.getBarcodeFormat()),result.getText(),null,'一部のみ検出（'+result.getText()+'）。成功扱いにせず解析を続けます。もう少し近づけてください。');
+      }
     }).catch(onCamError);
     setTimeout(setupTrack,1000);
+    setTimeout(frameLoop,800);
   }catch(e){onCamError(e);}
 }
 function onCamError(e){
@@ -173,6 +176,7 @@ $('zoom').addEventListener('input',e=>{
 });
 function stopCamera(){
   running=false;
+  clearTimeout(loopTimer);
   try{reader.reset();}catch(e){}
   track=null;
   $('cam').classList.remove('on');
@@ -292,6 +296,30 @@ $('file').addEventListener('change',e=>{
   img.src=url;
   e.target.value='';
 });
+
+/* ===== カメラ補助解析：ガイド枠付近を切り出し→拡大→補正して解析 ===== */
+let loopTimer=null,loopBusy=false,phase=0;
+function frameLoop(){
+  if(!running)return;
+  const v=$('video');
+  if(v.videoWidth&&!loopBusy){
+    loopBusy=true;
+    try{
+      const bands=[[0.3,0.4],[0.15,0.7],[0.4,0.3]];
+      const [y,h]=bands[phase++%bands.length];
+      const sx=Math.floor(v.videoWidth*0.05),sw=v.videoWidth-2*sx;
+      const sy=Math.floor(v.videoHeight*y),sh=Math.floor(v.videoHeight*h);
+      const scale=Math.min(2.5,2200/sw);
+      const c=document.createElement('canvas');
+      c.width=Math.round(sw*scale);c.height=Math.round(sh*scale);
+      c.getContext('2d',{willReadFrequently:true}).drawImage(v,sx,sy,sw,sh,0,0,c.width,c.height);
+      const r=tryDecode(c)||tryDecode(contrast(c,2))||tryDecode(binarize(c,null));
+      if(r&&handleResult(r)){stopCamera();}
+    }catch(e){}
+    loopBusy=false;
+  }
+  if(running)loopTimer=setTimeout(frameLoop,120);
+}
 
 /* ===== 手入力 ===== */
 $('manualBtn').onclick=()=>{
