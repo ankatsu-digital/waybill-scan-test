@@ -72,7 +72,7 @@ video{width:100%;max-height:360px;background:#101828;border-radius:12px;display:
   </div>
   <div id="saved" class="status" style="display:none"></div>
 </section>
-<div class="muted" style="text-align:center;padding:8px 0 24px">試作版 v0.4 ・ 黒いバーと白い隙間を解析する方式／公式追跡サービスとは未連携です。</div>
+<div class="muted" style="text-align:center;padding:8px 0 24px">試作版 v0.5 ・ CODABAR全桁検証／部分的な誤検出を除外／公式追跡サービスとは未連携です。</div>
 
 <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
@@ -86,16 +86,26 @@ function makeReader(){
   hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODABAR]);
   return new ZXing.BrowserMultiFormatReader(hints,180);
 }
+function isCodabarFormat(format){
+  return format===ZXing.BarcodeFormat.CODABAR || String(format).toUpperCase()==='CODABAR';
+}
 function setCode(text,format){
   const raw=String(text||'').trim();
-  // CODABARの開始・終了文字(A-D)を外し、番号だけを入力欄へ渡す。
-  const normalized=(String(format).toUpperCase()==='CODABAR' && /^[A-D][0-9:$+/.-]+[A-D]$/i.test(raw))
-    ? raw.slice(1,-1) : raw;
+  const isCodabar=isCodabarFormat(format);
+  // NW-7/CODABARは開始・終了文字(A-D)で囲まれた数字列として検証する。
+  // 数字が数文字しかない部分的な誤検出は成功扱いにしない。
+  const match=raw.match(/^([A-D])([0-9]{8,16})([A-D])$/i);
+  if(!isCodabar || !match){
+    say('バーコードの一部分だけを誤検出した可能性があります。番号として採用せず、バーコード全体が映るように調整してください。','err');
+    return false;
+  }
+  const normalized=match[2];
   $('barcodeValue').textContent=raw;
   $('tracking').value=normalized;
-  $('format').textContent=format||'不明';
+  $('format').textContent='CODABAR（NW-7）';
   if($('normalized'))$('normalized').textContent=normalized;
-  say('黒いバーと白い間隔を解析して読み取りました（数字のOCRではありません）。','ok');
+  say('バーコード全体を読み取りました。印字された番号と照合してください。','ok');
+  return true;
 }
 async function startCamera(){
   if(!window.ZXing){say('読み取りライブラリを読み込めません。通信環境を確認してください。','err');return}
@@ -105,7 +115,7 @@ async function startCamera(){
     say('高解像度カメラを起動しています…');
     const constraints={audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}};
     controls=await reader.decodeFromConstraints(constraints,video,(result,err)=>{
-      if(result){setCode(result.getText(),result.getBarcodeFormat());stopCamera()}
+      if(result && setCode(result.getText(),result.getBarcodeFormat())){stopCamera()}
     });
     $('start').disabled=true;$('stop').disabled=false;
     const track=video.srcObject && video.srcObject.getVideoTracks()[0];
@@ -202,8 +212,11 @@ $('imageFile').onchange=async e=>{
         for(const mode of ['original','contrast','threshold']){
           try{
             const candidate=processCanvas(crop,mode);
-            found=await r.decodeFromCanvas(candidate);
-            if(found)break outer;
+            const decoded=await r.decodeFromCanvas(candidate);
+            if(decoded && isCodabarFormat(decoded.getBarcodeFormat()) &&
+               /^[A-D][0-9]{8,16}[A-D]$/i.test(String(decoded.getText()).trim())){
+              found=decoded;break outer;
+            }
           }catch(err){}
         }
       }
